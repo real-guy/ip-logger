@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>IP Logger</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #111; color: #eee;
+           display: flex; justify-content: center; min-height: 100vh; margin: 0; padding: 2rem 1rem 5rem; box-sizing: border-box; }
+    .card { background: #1b1b1b; padding: 2rem; border-radius: 12px; text-align: center; width: 100%; max-width: 700px; }
+    .fact { color: #9aa; }
+    #ip { line-height: 1.6; }
+    table { width: 100%; border-collapse: collapse; margin-top: 1rem; text-align: left; font-size: .9rem; }
+    th, td { padding: .4rem .6rem; border-bottom: 1px solid #2a2a2a; vertical-align: top; word-break: break-word; }
+    th { color: #9aa; width: 35%; font-weight: 500; }
+    td { color: #eee; }
+    #status { margin-top: 1rem; color: #9aa; }
+    #error { margin-top: .5rem; color: #f99; font-size: .85rem; }
+
+    /* Under 13 corner link + centered popup */
+    #u13-open { position: fixed; left: 1rem; bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+                background: none; border: 0; padding: 0; font: inherit; font-size: .85rem; color: #9aa;
+                cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+    #u13-open:hover { color: #eee; }
+    #u13-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.65); display: flex;
+                   align-items: center; justify-content: center; padding: 1rem; z-index: 10; }
+    #u13-overlay[hidden] { display: none; }
+    #u13-modal { background: #1b1b1b; border: 1px solid #2a2a2a; border-radius: 12px; padding: 1.5rem;
+                 width: 100%; max-width: 380px; text-align: center; }
+    #u13-modal h3 { margin: 0 0 .5rem; }
+    #u13-modal p { margin: 0 0 1.25rem; color: #9aa; font-size: .9rem; line-height: 1.5; }
+    #u13-actions { display: flex; gap: .5rem; justify-content: center; flex-wrap: wrap; }
+    #u13-modal button.btn { font: inherit; font-size: .9rem; padding: .55rem 1rem; border-radius: 8px; cursor: pointer; }
+    #u13-cancel { background: transparent; color: #cfd6d6; border: 1px solid #3a3a3a; }
+    #u13-cancel:hover { border-color: #666; color: #fff; }
+    #u13-clear { background: #8fae5a; color: #18200d; border: 1px solid #8fae5a; font-weight: 600; }
+    #u13-clear:hover { background: #a2c06b; border-color: #a2c06b; }
+    #u13-clear:disabled { opacity: .6; cursor: default; }
+    #u13-open:focus-visible, #u13-modal button:focus-visible { outline: 2px solid #c5dd96; outline-offset: 2px; }
+    #u13-msg { margin-top: 1rem; font-size: .85rem; color: #9aa; min-height: 1em; }
+
+    /* 13+ notice + privacy policy */
+    .notice { margin-top: 1.25rem; font-size: .85rem; color: #9aa; line-height: 1.5; }
+    .linkbtn { background: none; border: 0; padding: 0; font: inherit; color: #9aa; cursor: pointer;
+               text-decoration: underline; text-underline-offset: 3px; }
+    .linkbtn:hover { color: #eee; }
+
+    /* Read-first gate */
+    #gate { position: fixed; inset: 0; z-index: 30; background: rgba(17,17,17,.97);
+            display: flex; align-items: center; justify-content: center; padding: 1rem; }
+    #gate[hidden] { display: none; }
+    #gate-card { background: #1b1b1b; border: 1px solid #2a2a2a; border-radius: 12px; padding: 1.75rem;
+                 width: 100%; max-width: 420px; }
+    #gate-card h2 { margin: 0 0 1rem; }
+    #gate-policy { background: none; border: 0; padding: 0; font: inherit; font-weight: inherit; color: inherit;
+                   cursor: pointer; text-decoration: underline; text-underline-offset: 4px; }
+    #gate-policy:hover { color: #a2c06b; }
+    #gate-card ul { margin: 0 0 1rem; padding-left: 1.2rem; color: #cfd6d6; line-height: 1.7; }
+    #gate-note { margin: 0 0 1.25rem; font-size: .85rem; color: #9aa; }
+    #gate-actions { display: flex; gap: .5rem; }
+    #gate-actions button { flex: 1; font: inherit; font-size: .95rem; padding: .65rem 1rem; border-radius: 8px; cursor: pointer; }
+    #gate-accept { background: #8fae5a; color: #18200d; border: 1px solid #8fae5a; font-weight: 600; }
+    #gate-accept:hover { background: #a2c06b; border-color: #a2c06b; }
+    #gate-decline { background: transparent; color: #cfd6d6; border: 1px solid #3a3a3a; }
+    #gate-decline:hover { border-color: #666; color: #fff; }
+    #gate button:focus-visible, #policy-modal button:focus-visible, .linkbtn:focus-visible { outline: 2px solid #c5dd96; outline-offset: 2px; }
+
+    /* Privacy policy popup */
+    #policy-overlay { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.7);
+                      display: flex; align-items: center; justify-content: center; padding: 1rem; }
+    #policy-overlay[hidden] { display: none; }
+    #policy-modal { background: #1b1b1b; border: 1px solid #2a2a2a; border-radius: 12px; width: 100%; max-width: 560px;
+                    max-height: 85vh; display: flex; flex-direction: column; }
+    #policy-modal header { padding: 1.1rem 1.5rem .5rem; }
+    #policy-modal header h3 { margin: 0; }
+    .policy-body { padding: 0 1.5rem; overflow-y: auto; font-size: .88rem; color: #b5bdbd; text-align: left; }
+    .policy-body h4 { margin: 1rem 0 .25rem; color: #eee; font-size: .92rem; }
+    .policy-body p, .policy-body li { line-height: 1.55; margin: .25rem 0; }
+    .policy-body ul { padding-left: 1.2rem; margin: .25rem 0; }
+    #policy-modal footer { padding: 1rem 1.5rem; text-align: right; }
+    #policy-close { font: inherit; font-size: .9rem; padding: .5rem 1rem; border-radius: 8px; cursor: pointer;
+                    background: transparent; color: #cfd6d6; border: 1px solid #3a3a3a; }
+    #policy-close:hover { border-color: #666; color: #fff; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>IP Logger</h2>
+    <hr>
+    <p class="fact">Fun Fact: Every website can see your IP</p>
+    <div id="ip">Locating IP Address…</div>
+    <div id="error"></div>
+    <table id="info"></table>
+    <div id="status"></div>
+    <p class="notice">This page shows your IP address and approximate location, and logs them. 13+ only.</p>
+    <p class="notice"><button id="policy-link" class="linkbtn" type="button">Privacy policy</button></p>
+  </div>
+
+  <button id="u13-open" type="button">Under 13?</button>
+
+  <div id="u13-overlay" hidden>
+    <div id="u13-modal" role="dialog" aria-modal="true" aria-labelledby="u13-title">
+      <h3 id="u13-title">Under 13?</h3>
+      <p id="u13-text">You can delete the IP data this site logged from this browser. It also won't log you again here.</p>
+      <div id="u13-actions">
+        <button id="u13-cancel" class="btn" type="button">Cancel</button>
+        <button id="u13-clear" class="btn" type="button">Clear my IP data</button>
+      </div>
+      <div id="u13-msg" role="status" aria-live="polite"></div>
+    </div>
+  </div>
+
+  <div id="gate" role="dialog" aria-modal="true" aria-labelledby="gate-title">
+    <div id="gate-card">
+      <h2 id="gate-title">Read First <button id="gate-policy" type="button">Privacy Policy</button></h2>
+      <ul>
+        <li>Read the privacy policy before continuing</li>
+        <li>Must accept</li>
+      </ul>
+      <p id="gate-note">By accepting, you confirm you're 13 or older.</p>
+      <div id="gate-actions">
+        <button id="gate-accept" type="button">Accept</button>
+        <button id="gate-decline" type="button">Decline</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="policy-overlay" hidden>
+    <div id="policy-modal" role="dialog" aria-modal="true" aria-labelledby="policy-title">
+      <header><h3 id="policy-title">Privacy Policy</h3></header>
+      <div class="policy-body">
+      <p><em>Last updated: December 12, 2026</em></p>
+
+      <h4>Who this is for</h4>
+      <p>This site is for people 13 and older. If you are under 13, please don't use it. If you already visited, use the "Under 13?" link in the bottom-left corner to delete your logged data. We do not knowingly keep data from children under 13, and if we learn we have, we delete it.</p>
+      <p>By clicking Accept, you confirm you are 13 or older. We have no way to check your age, so if you are under 13 and accept anyway, you are using this site against these rules and that responsibility is yours. If you are a parent or guardian and are concerned about your child's IP address data, you can delete it at any time by using the "Under 13?" button in the bottom-left corner of this page, or you can contact us at heckerz87@proton.me and we will delete it.</p>
+
+      <h4>What we collect</h4>
+      <ul>
+        <li>Your IP address (IPv4 and IPv6 if available)</li>
+        <li>Approximate location from your IP: city, region, country, and coordinates</li>
+        <li>Network details such as your ISP or organization</li>
+        <li>Your browser's user agent (browser and device type)</li>
+        <li>A random ID stored in your browser so we can delete your data on request</li>
+        <li>The full response from the IP lookup service we used</li>
+      </ul>
+
+      <h4>Why</h4>
+      <p>To show you what a website can see about you and to keep a log of visits. We do not sell your data or use it for advertising.</p>
+
+      <h4>Who else sees it</h4>
+      <p>To look up your IP and location, your browser contacts ipapi.co, ipwho.is, and ipify.org, which receive your IP address as part of that request. Logged data is stored with Supabase, our database provider.</p>
+
+      <h4>How long we keep it</h4>
+      <p>Logs are kept for up to 3 months, then deleted. You can delete yours sooner at any time (see below).</p>
+
+      <h4>Deleting your data</h4>
+      <p>Click "Under 13?" in the bottom-left corner, then "Clear my IP data." This deletes the data logged from that browser and stops further logging from it. If you used other browsers or devices, or visited before this option existed, contact us at heckerz87@proton.me and we will delete it.</p>
+
+      <h4>Changes</h4>
+      <p>We may update this policy and will change the date above when we do.</p>
+      </div>
+      <footer><button id="policy-close" type="button">Close</button></footer>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+  <script>
+    // Replace these two values with your own (see README). Use the publishable key only.
+    const SUPABASE_URL = "https://YOUR-PROJECT-REF.supabase.co";
+    const SUPABASE_ANON_KEY = "YOUR-PUBLISHABLE-KEY";
+
+    const configured = !SUPABASE_URL.includes("YOUR-PROJECT") && !SUPABASE_ANON_KEY.includes("YOUR-PUBLISHABLE");
+    const db = configured ? supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
+
+    /* ---- per-browser id + opt-out flag (storage can fail, so everything is guarded) ---- */
+    const ID_KEY = "ipl_client_id";
+    const OPTOUT_KEY = "ipl_opt_out";
+    let memoryId = null;
+
+    function getClientId() {
+      try {
+        let id = localStorage.getItem(ID_KEY);
+        if (!id) { id = crypto.randomUUID(); localStorage.setItem(ID_KEY, id); }
+        return id;
+      } catch (_) {
+        if (!memoryId) memoryId = crypto.randomUUID();
+        return memoryId;
+      }
+    }
+    function isOptedOut() {
+      try { return localStorage.getItem(OPTOUT_KEY) === "1"; } catch (_) { return false; }
+    }
+    function setOptedOut() {
+      try { localStorage.setItem(OPTOUT_KEY, "1"); } catch (_) {}
+    }
+
+    const LABELS = {
+      ip: "IP address", ipv4: "IPv4 address", ipv6: "IPv6 address",
+      type: "IP type", network: "Network (CIDR)", version: "IP version",
+      continent: "Continent", continent_code: "Continent code",
+      country: "Country", country_code: "Country code", country_code_iso3: "Country code (ISO3)",
+      country_capital: "Capital", country_tld: "Country domain", calling_code: "Calling code",
+      flag: "Flag", is_eu: "In EU", borders: "Bordering countries",
+      region: "Region", region_code: "Region code", city: "City", postal: "Postal code",
+      latitude: "Latitude", longitude: "Longitude",
+      timezone: "Timezone", timezone_abbr: "Timezone abbreviation", utc: "UTC offset",
+      currency: "Currency", currency_code: "Currency code", currency_symbol: "Currency symbol",
+      languages: "Languages", country_area: "Country area (km²)", country_population: "Country population",
+      asn: "ASN", org: "ISP / organization", isp: "ISP", domain: "Domain"
+    };
+
+    function renderInfo(data) {
+      const table = document.getElementById("info");
+      table.innerHTML = "";
+      for (const [key, value] of Object.entries(data)) {
+        if (value === null || value === undefined || value === "") continue;
+        const row = table.insertRow();
+        const th = document.createElement("th");
+        th.textContent = LABELS[key] || key;
+        const td = row.insertCell();
+        td.textContent = typeof value === "object" ? JSON.stringify(value) : String(value);
+        row.prepend(th);
+      }
+    }
+
+    async function fromIpapi() {
+      const res = await fetch("https://ipapi.co/json/");
+      if (!res.ok) throw new Error("ipapi.co returned HTTP " + res.status);
+      const d = await res.json();
+      if (d.error) throw new Error("ipapi.co: " + (d.reason || "error"));
+      return { source: "ipapi.co", data: d, raw: d };
+    }
+
+    async function fromIpwhois() {
+      const res = await fetch("https://ipwho.is/");
+      if (!res.ok) throw new Error("ipwho.is returned HTTP " + res.status);
+      const d = await res.json();
+      if (!d.success) throw new Error("ipwho.is: " + (d.message || "error"));
+      return {
+        source: "ipwho.is",
+        raw: d,
+        data: {
+          ip: d.ip, type: d.type, continent: d.continent, continent_code: d.continent_code,
+          country: d.country, country_code: d.country_code, country_capital: d.capital,
+          calling_code: d.calling_code, flag: d.flag && d.flag.emoji, is_eu: d.is_eu,
+          region: d.region, region_code: d.region_code, city: d.city, postal: d.postal,
+          latitude: d.latitude, longitude: d.longitude,
+          timezone: d.timezone && d.timezone.id, timezone_abbr: d.timezone && d.timezone.abbr,
+          utc: d.timezone && d.timezone.utc,
+          currency: d.currency && d.currency.name, currency_code: d.currency && d.currency.code,
+          currency_symbol: d.currency && d.currency.symbol,
+          asn: d.connection && ("AS" + d.connection.asn), isp: d.connection && d.connection.isp,
+          org: d.connection && d.connection.org, domain: d.connection && d.connection.domain
+        }
+      };
+    }
+
+    async function fromIpify() {
+      const res = await fetch("https://api.ipify.org?format=json");
+      const { ip } = await res.json();
+      return { source: "ipify.org (IP only)", data: { ip }, raw: { ip } };
+    }
+
+    async function getIpInfo() {
+      const errors = [];
+      for (const attempt of [fromIpapi, fromIpwhois, fromIpify]) {
+        try {
+          return await attempt();
+        } catch (err) {
+          errors.push(err.message);
+        }
+      }
+      throw new Error("All lookups failed: " + errors.join(" | "));
+    }
+
+    async function fetchFamily(host) {
+      try {
+        const res = await fetch(`https://${host}/?format=json`);
+        if (!res.ok) return null;
+        const { ip } = await res.json();
+        return ip || null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    async function getBothVersions() {
+      const [ipv4, ipv6] = await Promise.all([
+        fetchFamily("api4.ipify.org"),
+        fetchFamily("api6.ipify.org")
+      ]);
+      return { ipv4, ipv6 };
+    }
+
+    async function logIp() {
+      const ipEl = document.getElementById("ip");
+      const errEl = document.getElementById("error");
+      const statusEl = document.getElementById("status");
+      try {
+        const [{ source, data, raw }, versions] = await Promise.all([getIpInfo(), getBothVersions()]);
+
+        const ipv4 = versions.ipv4 || "Not available on your network";
+        const ipv6 = versions.ipv6 || "Not available on your network";
+        ipEl.innerHTML = "IPv4: " + ipv4 + "<br>IPv6: " + ipv6;
+
+        renderInfo({ ...data, ipv4: versions.ipv4, ipv6: versions.ipv6 });
+
+        if (!db) {
+          statusEl.textContent = "Logging isn't set up yet (add your Supabase details, see README)";
+          return;
+        }
+
+        if (isOptedOut()) {
+          statusEl.textContent = "Not logged (you cleared your data on this browser)";
+          return;
+        }
+
+        const { error } = await db.from("ip_logs").insert({
+          client_id: getClientId(),
+          ip_address: data.ip,
+          user_agent: navigator.userAgent,
+          source: source,
+          ipv4: versions.ipv4 || null,
+          ipv6: versions.ipv6 || null,
+          city: data.city || null,
+          region: data.region || null,
+          country: data.country || data.country_name || null,
+          latitude: data.latitude ?? null,
+          longitude: data.longitude ?? null,
+          details: { ...raw, ipv4: versions.ipv4, ipv6: versions.ipv6 }
+        });
+
+        statusEl.textContent = error ? "Logging error: " + error.message : "Found & Logged IP";
+      } catch (err) {
+        ipEl.textContent = "Something went wrong";
+        errEl.textContent = String(err.message || err);
+      }
+    }
+
+    /* ---- "Under 13?" popup ---- */
+    const openBtn = document.getElementById("u13-open");
+    const overlay = document.getElementById("u13-overlay");
+    const cancelBtn = document.getElementById("u13-cancel");
+    const clearBtn = document.getElementById("u13-clear");
+    const msgEl = document.getElementById("u13-msg");
+
+    function openModal() {
+      msgEl.textContent = "";
+      overlay.hidden = false;
+      cancelBtn.focus();
+    }
+    function closeModal() {
+      overlay.hidden = true;
+      openBtn.focus();
+    }
+
+    openBtn.addEventListener("click", openModal);
+    cancelBtn.addEventListener("click", closeModal);
+    overlay.addEventListener("click", (e) => { if (e.target === overlay) closeModal(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !overlay.hidden) closeModal(); });
+
+    clearBtn.addEventListener("click", async () => {
+      if (!db) {
+        msgEl.textContent = "Nothing to clear: logging isn't set up on this copy.";
+        return;
+      }
+      clearBtn.disabled = true;
+      msgEl.textContent = "Clearing…";
+      try {
+        const { error } = await db.rpc("delete_my_ip_logs", { p_client_id: getClientId() });
+        if (error) throw error;
+        setOptedOut();
+        document.getElementById("status").textContent = "Your logged data was cleared";
+        msgEl.textContent = "Done. Your logged IP data was deleted.";
+        clearBtn.hidden = true;
+        cancelBtn.textContent = "Close";
+        cancelBtn.focus();
+      } catch (err) {
+        clearBtn.disabled = false;
+        msgEl.textContent = "Couldn't clear it: " + String(err.message || err);
+      }
+    });
+
+    /* ---- Read-first gate: nothing is looked up or logged until Accept ---- */
+    const ACCEPT_KEY = "ipl_policy_accepted";
+    const gate = document.getElementById("gate");
+    const policyOverlay = document.getElementById("policy-overlay");
+    const policyClose = document.getElementById("policy-close");
+    let policyReturnFocus = null;
+    let started = false;
+
+    function hasAccepted() {
+      try { return localStorage.getItem(ACCEPT_KEY) === "1"; } catch (_) { return false; }
+    }
+    function rememberAccept() {
+      try { localStorage.setItem(ACCEPT_KEY, "1"); } catch (_) {}
+    }
+    function forgetAccept() {
+      try { localStorage.removeItem(ACCEPT_KEY); } catch (_) {}
+    }
+
+    function openPolicy() {
+      policyReturnFocus = document.activeElement;
+      policyOverlay.hidden = false;
+      policyClose.focus();
+    }
+    function closePolicy() {
+      policyOverlay.hidden = true;
+      if (policyReturnFocus && policyReturnFocus.focus) policyReturnFocus.focus();
+    }
+    document.getElementById("gate-policy").addEventListener("click", openPolicy);
+    document.getElementById("policy-link").addEventListener("click", openPolicy);
+    policyClose.addEventListener("click", closePolicy);
+    policyOverlay.addEventListener("click", (e) => { if (e.target === policyOverlay) closePolicy(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !policyOverlay.hidden) closePolicy(); });
+
+    function startSite() {
+      if (started) return;
+      started = true;
+      gate.hidden = true;
+      logIp();
+    }
+
+    document.getElementById("gate-accept").addEventListener("click", () => {
+      rememberAccept();
+      startSite();
+    });
+
+    document.getElementById("gate-decline").addEventListener("click", () => {
+      forgetAccept();
+      window.close();                                   // only works if a script opened this tab
+      setTimeout(() => location.replace("about:blank"), 150);  // otherwise leave the site
+    });
+
+    if (hasAccepted()) {
+      startSite();
+    } else {
+      document.getElementById("gate-policy").focus();
+    }
+  </script>
+</body>
+</html>
